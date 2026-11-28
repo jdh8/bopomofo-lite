@@ -23,6 +23,7 @@ CODAS = {
     "": "", "m": "ㄇ", "n": "ㄋ", "ng": "ㄥ", "p": "ㄅ", "t": "ㄉ",
     "k": "ㄍ", "h": "ㄏ", "nn": "*", "nnh": "*ㄏ",
 }
+COMPOUNDS = {"ㄚㄧ": "ㄞ", "ㄚㄨ": "ㄠ", "ㄚㄋ": "ㄢ", "ㄚㄥ": "ㄤ"}
 NASAL_ONSETS = {"m", "n", "ng"}
 OPEN_TONES = {1: "", 2: "ˋ", 3: "ˇ", 5: "ˊ", 7: "˙"}
 CHECKED_TONES = {4: "˙", 8: ""}
@@ -31,6 +32,13 @@ ACCENTS = {"\u0301": 2, "\u0300": 3, "\u0302": 5, "\u030c": 6,
 MARK_ALIASES = str.maketrans("ﾟ゚", "**")
 TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
 TEXT = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
+
+
+def compact(code):
+    """把拆寫換成複合韻符。標準輸出用符號最少的寫法，解析時兩種都收。"""
+    for split, compound in COMPOUNDS.items():
+        code = code.replace(split, compound)
+    return code
 
 
 def rime_codes():
@@ -44,7 +52,7 @@ def rime_codes():
                 vowels in {"o", "io"} and coda in {"k", "m", "ng", "p", "nn", "nnh"}
             ):
                 nucleus = nucleus.rstrip("ㄜ") + "ㄛ"
-            codes[vowels + coda] = nucleus + ending
+            codes[vowels + coda] = compact(nucleus + ending)
     return codes
 
 
@@ -77,7 +85,7 @@ def encode(base, tone):
 def decode(code):
     code = normalize("NFC", code).translate(MARK_ALIASES)
     mark = code[-1:] if code[-1:] in {"ˋ", "ˇ", "ˊ", "˙"} else ""
-    body = code.removesuffix(mark)
+    body = compact(code.removesuffix(mark))
     candidates = []
     for onset, prefix in ONSETS.items():
         if not body.startswith(prefix):
@@ -199,17 +207,25 @@ def self_check():
         raise ValueError("全形半濁點 U+309C 不應被接受")
     examples = {
         ("gua", 2): "ㄍ*ㄨㄚˋ", ("bah", 4): "ㄅ*ㄚㄏ˙", ("sann", 1): "ㄙㄚ*",
-        ("phinn", 7): "ㄆㄧ*˙", ("mia", 5): "ㄇㄧㄚˊ", ("lang", 5): "ㄌㄚㄥˊ",
+        ("phinn", 7): "ㄆㄧ*˙", ("mia", 5): "ㄇㄧㄚˊ", ("lang", 5): "ㄌㄤˊ",
         ("png", 7): "ㄅㄥ˙", ("hmh", 4): "ㄏㄇㄏ˙", ("ngoo", 5): "ㄥㄛˊ",
         ("tong", 1): "ㄉㄛㄥ", ("tong", 7): "ㄉㄛㄥ˙", ("tok", 4): "ㄉㄛㄍ˙",
         ("tok", 8): "ㄉㄛㄍ", ("hiannh", 4): "ㄏㄧㄚ*ㄏ˙", ("ooh", 4): "ㄛㄏ˙",
         ("oh", 4): "ㄜㄏ˙", ("jio", 2): "ㄗ*ㄧㄜˋ", ("tsioh", 8): "ㄗㄧㄜㄏ",
-        ("iong", 1): "ㄧㄛㄥ", ("an", 1): "ㄚㄋ",
+        ("iong", 1): "ㄧㄛㄥ", ("an", 1): "ㄢ", ("ai", 3): "ㄞˇ",
+        ("kuan", 5): "ㄍㄨㄢˊ", ("siau", 2): "ㄙㄧㄠˋ", ("ngiau", 1): "ㄥㄧㄠ",
+        ("kuainn", 1): "ㄍㄨㄞ*", ("auh", 4): "ㄠㄏ˙", ("hiang", 1): "ㄏㄧㄤ",
+        ("am", 3): "ㄚㄇˇ", ("ak", 8): "ㄚㄍ", ("ann", 7): "ㄚ*˙",
         ("mng", 5): "ㄇㄥˊ", ("m", 7): "ㄇ˙", ("ng", 5): "ㄥˊ",
     }
     for reading, expected in examples.items():
         if encode(*reading) != expected:
             raise ValueError(f"例字編碼錯誤：{reading} → {expected}")
+        split = expected
+        for pair, compound in COMPOUNDS.items():
+            split = split.replace(compound, pair)
+        if decode(split) != reading:
+            raise ValueError(f"拆寫相容輸入解析錯誤：{split} → {reading}")
     for malformed in ("ㄚ˙˙", "˙ㄚ", "ㄚㄏˋ", "ㄇㄚ*", "ㄅ**ㄚ", "ㄅ＊ㄚ", "ㄚ \u0307"):
         try:
             decode(malformed)
