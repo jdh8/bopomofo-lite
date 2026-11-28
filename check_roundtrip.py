@@ -40,10 +40,10 @@ def rime_codes():
             if vowels == "oo" and coda not in {"", "h"}:
                 continue
             nucleus = "".join(VOWELS[vowel] for vowel in vowels)
-            if vowels in {"io", "oo"} or (
-                vowels == "o" and coda in {"k", "m", "ng", "p", "nn", "nnh"}
+            if vowels == "oo" or (
+                vowels in {"o", "io"} and coda in {"k", "m", "ng", "p", "nn", "nnh"}
             ):
-                nucleus = "ㄧㄛ" if vowels == "io" else "ㄛ"
+                nucleus = nucleus.rstrip("ㄜ") + "ㄛ"
             codes[vowels + coda] = nucleus + ending
     return codes
 
@@ -203,7 +203,8 @@ def self_check():
         ("png", 7): "ㄅㄥ˙", ("hmh", 4): "ㄏㄇㄏ˙", ("ngoo", 5): "ㄥㄛˊ",
         ("tong", 1): "ㄉㄛㄥ", ("tong", 7): "ㄉㄛㄥ˙", ("tok", 4): "ㄉㄛㄍ˙",
         ("tok", 8): "ㄉㄛㄍ", ("hiannh", 4): "ㄏㄧㄚ*ㄏ˙", ("ooh", 4): "ㄛㄏ˙",
-        ("oh", 4): "ㄜㄏ˙", ("jio", 2): "ㄗ*ㄧㄛˋ", ("an", 1): "ㄚㄋ",
+        ("oh", 4): "ㄜㄏ˙", ("jio", 2): "ㄗ*ㄧㄜˋ", ("tsioh", 8): "ㄗㄧㄜㄏ",
+        ("iong", 1): "ㄧㄛㄥ", ("an", 1): "ㄚㄋ",
         ("mng", 5): "ㄇㄥˊ", ("m", 7): "ㄇ˙", ("ng", 5): "ㄥˊ",
     }
     for reading, expected in examples.items():
