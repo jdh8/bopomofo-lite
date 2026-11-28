@@ -12,24 +12,51 @@ from unicodedata import normalize
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
+# --- 聲韻調對照表 ---
+
 ONSETS = {
-    "": "", "p": "ㄅ", "ph": "ㄆ", "b": "ㄅ*", "m": "ㄇ", "t": "ㄉ",
-    "th": "ㄊ", "n": "ㄋ", "l": "ㄌ", "k": "ㄍ", "kh": "ㄎ", "g": "ㄍ*",
-    "ng": "ㄥ", "h": "ㄏ", "ts": "ㄗ", "tsh": "ㄘ", "s": "ㄙ", "j": "ㄗ*",
+    "": "",
+    "p": "ㄅ", "ph": "ㄆ", "b": "ㄅ*", "m": "ㄇ",
+    "t": "ㄉ", "th": "ㄊ", "n": "ㄋ", "l": "ㄌ",
+    "k": "ㄍ", "kh": "ㄎ", "g": "ㄍ*", "ng": "ㄥ",
+    "ts": "ㄗ", "tsh": "ㄘ", "s": "ㄙ", "j": "ㄗ*",
+    "h": "ㄏ",
 }
 VOWELS = dict(zip("aiueo", "ㄚㄧㄨㄝㄜ"))
 VOWEL_SEQUENCES = "a ai au e i ia iau ie io iu o oe oi oo u ua uai ue ui".split()
 CODAS = {
-    "": "", "m": "ㄇ", "n": "ㄋ", "ng": "ㄥ", "p": "ㄅ", "t": "ㄉ",
-    "k": "ㄍ", "h": "ㄏ", "nn": "*", "nnh": "*ㄏ",
+    "": "",
+    "m": "ㄇ", "n": "ㄋ", "ng": "ㄥ",
+    "p": "ㄅ", "t": "ㄉ", "k": "ㄍ", "h": "ㄏ",
+    "nn": "*", "nnh": "*ㄏ",
 }
 COMPOUNDS = {"ㄚㄧ": "ㄞ", "ㄚㄨ": "ㄠ", "ㄚㄋ": "ㄢ", "ㄚㄥ": "ㄤ"}
+
 NASAL_ONSETS = {"m", "n", "ng"}
+NASAL_CODAS = ("nn", "nnh")
+CHECKED_CODAS = ("p", "t", "k", "h")
+O_TO_OO_CODAS = {"k", "m", "ng", "p", "nn", "nnh"}
+
 OPEN_TONES = {1: "", 2: "ˋ", 3: "ˇ", 5: "ˊ", 7: "˙"}
 CHECKED_TONES = {4: "˙", 8: ""}
-ACCENTS = {"\u0301": 2, "\u0300": 3, "\u0302": 5, "\u030c": 6,
-           "\u0304": 7, "\u030d": 8, "\u030b": 9}
-MARK_ALIASES = str.maketrans("ﾟ゚", "**")
+TONE_MARKS = {mark for mark in (*OPEN_TONES.values(), *CHECKED_TONES.values()) if mark}
+
+# --- Unicode 記號與別名 ---
+
+ACCENTS = {
+    "\u0301": 2,  # 急性重音 (á)
+    "\u0300": 3,  # 抑音 (à)
+    "\u0302": 5,  # 揚抑符 (â)
+    "\u030c": 6,  # 抑揚符 (ǎ)
+    "\u0304": 7,  # 長音符 (ā)
+    "\u030d": 8,  # 上直撇 (a̍)
+    "\u030b": 9,  # 雙急性重音 (a̋)
+}
+# U+FF9F 半形半濁點、U+309A 組合半濁點；解析時統一折合為 *
+MARK_ALIASES = str.maketrans("\uff9f\u309a", "**")
+
+# --- ODS XML 命名空間 ---
+
 TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
 TEXT = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
 
@@ -42,15 +69,16 @@ def compact(code):
 
 
 def rime_codes():
+    """建立臺羅韻母到簡式方音的完整對照表。"""
     codes = {"m": "ㄇ", "mh": "ㄇㄏ", "ng": "ㄥ", "ngh": "ㄥㄏ"}
     for vowels in VOWEL_SEQUENCES:
         for coda, ending in CODAS.items():
+            # 臺羅 oo 僅見於開尾與喉塞尾；鼻化、雙唇及舌根韻尾在臺羅以單 o 拼寫
             if vowels == "oo" and coda not in {"", "h"}:
                 continue
             nucleus = "".join(VOWELS[vowel] for vowel in vowels)
-            if vowels == "oo" or (
-                vowels in {"o", "io"} and coda in {"k", "m", "ng", "p", "nn", "nnh"}
-            ):
+            # oo 以及後接雙唇／舌根／鼻化韻尾的 o、io，元音一律寫 ㄛ
+            if vowels == "oo" or (vowels in {"o", "io"} and coda in O_TO_OO_CODAS):
                 nucleus = nucleus.rstrip("ㄜ") + "ㄛ"
             codes[vowels + coda] = compact(nucleus + ending)
     return codes
@@ -61,6 +89,7 @@ REVERSE_RIMES = {code: rime for rime, code in RIMES.items()}
 
 
 def split_syllable(base):
+    """將無調臺羅音節切分為唯一的 (聲母, 韻母)。"""
     candidates = [
         (onset, base[len(onset):]) for onset in ONSETS
         if base.startswith(onset) and base[len(onset):] in RIMES
@@ -68,30 +97,33 @@ def split_syllable(base):
     if len(candidates) != 1:
         raise ValueError("韻母超出目前範圍或聲韻切分不唯一")
     onset, rime = candidates[0]
-    if onset in NASAL_ONSETS and rime.endswith(("nn", "nnh")):
+    if onset in NASAL_ONSETS and rime.endswith(NASAL_CODAS):
         raise ValueError("鼻音聲母後重複標鼻化")
     return onset, rime
 
 
 def tone_codes(rime):
-    return CHECKED_TONES if rime.endswith(("p", "t", "k", "h")) else OPEN_TONES
+    """依韻尾類型回傳對應的調號表（入聲或舒聲）。"""
+    return CHECKED_TONES if rime.endswith(CHECKED_CODAS) else OPEN_TONES
 
 
 def encode(base, tone):
+    """將 (無調臺羅音節, 調類) 編碼為簡式方音（使用 * 記法）。"""
     onset, rime = split_syllable(base)
     return ONSETS[onset] + RIMES[rime] + tone_codes(rime)[tone]
 
 
 def decode(code):
+    """將簡式方音解碼為 (無調臺羅音節, 調類)。"""
     code = normalize("NFC", code).translate(MARK_ALIASES)
-    mark = code[-1:] if code[-1:] in {"ˋ", "ˇ", "ˊ", "˙"} else ""
+    mark = code[-1:] if code[-1:] in TONE_MARKS else ""
     body = compact(code.removesuffix(mark))
     candidates = []
     for onset, prefix in ONSETS.items():
         if not body.startswith(prefix):
             continue
         rime = REVERSE_RIMES.get(body[len(prefix):])
-        if rime is None or (onset in NASAL_ONSETS and rime.endswith(("nn", "nnh"))):
+        if rime is None or (onset in NASAL_ONSETS and rime.endswith(NASAL_CODAS)):
             continue
         for tone, suffix in tone_codes(rime).items():
             if suffix == mark:
@@ -102,6 +134,7 @@ def decode(code):
 
 
 def read_matrix(pdf):
+    """讀取教育部臺羅音節表 PDF，展開為 (無調音節, 調類) 集合。"""
     layout = subprocess.check_output(["pdftotext", "-layout", pdf, "-"], text=True)
     rows = {}
     for line in layout.splitlines():
@@ -124,10 +157,13 @@ def read_matrix(pdf):
 
 
 def read_dictionary(ods):
+    """讀取教育部辭典 kautian.ods 的詞目羅馬字欄，區分重讀與輕聲表記。"""
     with ZipFile(ods) as archive:
         root = ElementTree.fromstring(archive.read("content.xml"))
-    sheet = next(table for table in root.iter(TABLE + "table")
-                 if table.get(TABLE + "name") == "詞目")
+    sheet = next(
+        table for table in root.iter(TABLE + "table")
+        if table.get(TABLE + "name") == "詞目"
+    )
     rows = iter(sheet.iter(TABLE + "table-row"))
 
     def cell_text(cell):
@@ -150,6 +186,7 @@ def read_dictionary(ods):
 
 
 def dictionary_syllables(strong):
+    """將辭典重讀音節表記拆解為 (無調音節, 調類)，並記錄略過項目。"""
     syllables = set()
     excluded = defaultdict(list)
     for token in sorted(strong):
@@ -159,7 +196,7 @@ def dictionary_syllables(strong):
         if not re.fullmatch("[a-z]+", base) or len(accents) > 1:
             excluded["其他字元或記法"].append(token)
             continue
-        tone = ACCENTS[accents[0]] if accents else (4 if base.endswith(("p", "t", "k", "h")) else 1)
+        tone = ACCENTS[accents[0]] if accents else (4 if base.endswith(CHECKED_CODAS) else 1)
         if tone in {6, 9}:
             excluded["第 6／9 調"].append(token)
             continue
@@ -176,6 +213,7 @@ def dictionary_syllables(strong):
 
 
 def verify(label, syllables):
+    """檢查編碼單射與往返一致性（含 U+FF9F、U+309A 兩種半濁點輸入）。"""
     by_code = defaultdict(set)
     for base, tone in sorted(syllables):
         by_code[encode(base, tone)].add((base, tone))
@@ -185,7 +223,8 @@ def verify(label, syllables):
     checks = 0
     for code, readings in by_code.items():
         expected, = readings
-        for mark in "*ﾟ゚" if "*" in code else "*":
+        variants = ("*", "\uff9f", "\u309a") if "*" in code else ("*",)
+        for mark in variants:
             actual = decode(code.replace("*", mark))
             if actual != expected or encode(*actual) != code:
                 raise ValueError(f"{label}往返失敗：{expected} → {code} → {actual}")
@@ -194,29 +233,46 @@ def verify(label, syllables):
 
 
 def self_check():
+    """驗證韻母表無碰撞、Unicode 正規化前提、內建例字與非法拼寫拒絕。"""
     if len(RIMES) != len(REVERSE_RIMES):
         raise ValueError("韻母表有編碼碰撞")
-    for mark, nfkc in {"゜": " ゚", "ﾟ": "゚", "゚": "゚", "˙": " \u0307"}.items():
+
+    # 驗證規格所載之 NFC / NFKC 行為（依序為：゜ U+309C、ﾟ U+FF9F、◌゚ U+309A、˙ U+02D9）
+    nfkc_expectations = {
+        "\u309c": " \u309a",
+        "\uff9f": "\u309a",
+        "\u309a": "\u309a",
+        "\u02d9": " \u0307",
+    }
+    for mark, nfkc in nfkc_expectations.items():
         if normalize("NFC", mark) != mark or normalize("NFKC", mark) != nfkc:
-            raise ValueError(f"Unicode 正規化結果與規格不符：{mark}")
+            raise ValueError(f"Unicode 正規化結果與規格不符：{mark!r}")
+
     try:
-        decode("ㄙㄚ゜")
+        decode("ㄙㄚ\u309c")  # 全形半濁點 ゜ U+309C
     except ValueError:
         pass
     else:
         raise ValueError("全形半濁點 U+309C 不應被接受")
+
     examples = {
+        # 濁聲母、鼻化與鼻音聲母
         ("gua", 2): "ㄍ*ㄨㄚˋ", ("bah", 4): "ㄅ*ㄚㄏ˙", ("sann", 1): "ㄙㄚ*",
         ("phinn", 7): "ㄆㄧ*˙", ("mia", 5): "ㄇㄧㄚˊ", ("lang", 5): "ㄌㄤˊ",
-        ("png", 7): "ㄅㄥ˙", ("hmh", 4): "ㄏㄇㄏ˙", ("ngoo", 5): "ㄥㄛˊ",
-        ("tong", 1): "ㄉㄛㄥ", ("tong", 7): "ㄉㄛㄥ˙", ("tok", 4): "ㄉㄛㄍ˙",
-        ("tok", 8): "ㄉㄛㄍ", ("hiannh", 4): "ㄏㄧㄚ*ㄏ˙", ("ooh", 4): "ㄛㄏ˙",
-        ("oh", 4): "ㄜㄏ˙", ("jio", 2): "ㄗ*ㄧㄜˋ", ("tsioh", 8): "ㄗㄧㄜㄏ",
-        ("iong", 1): "ㄧㄛㄥ", ("an", 1): "ㄢ", ("ai", 3): "ㄞˇ",
-        ("kuan", 5): "ㄍㄨㄢˊ", ("siau", 2): "ㄙㄧㄠˋ", ("ngiau", 1): "ㄥㄧㄠ",
-        ("kuainn", 1): "ㄍㄨㄞ*", ("auh", 4): "ㄠㄏ˙", ("hiang", 1): "ㄏㄧㄤ",
-        ("am", 3): "ㄚㄇˇ", ("ak", 8): "ㄚㄍ", ("ann", 7): "ㄚ*˙",
-        ("mng", 5): "ㄇㄥˊ", ("m", 7): "ㄇ˙", ("ng", 5): "ㄥˊ",
+        ("ngoo", 5): "ㄥㄛˊ", ("hiannh", 4): "ㄏㄧㄚ*ㄏ˙", ("ann", 7): "ㄚ*˙",
+        # 成音節鼻音
+        ("png", 7): "ㄅㄥ˙", ("hmh", 4): "ㄏㄇㄏ˙", ("mng", 5): "ㄇㄥˊ",
+        ("m", 7): "ㄇ˙", ("ng", 5): "ㄥˊ",
+        # o / oo 與入聲調類
+        ("tong", 1): "ㄉㄛㄥ", ("tong", 2): "ㄉㄛㄥˋ", ("tong", 3): "ㄉㄛㄥˇ",
+        ("tong", 5): "ㄉㄛㄥˊ", ("tong", 7): "ㄉㄛㄥ˙", ("tok", 4): "ㄉㄛㄍ˙",
+        ("tok", 8): "ㄉㄛㄍ", ("ooh", 4): "ㄛㄏ˙", ("oh", 4): "ㄜㄏ˙",
+        ("jio", 2): "ㄗ*ㄧㄜˋ", ("tsioh", 8): "ㄗㄧㄜㄏ", ("iong", 1): "ㄧㄛㄥ",
+        # 複合韻符與其他韻尾
+        ("an", 1): "ㄢ", ("ai", 3): "ㄞˇ", ("kuan", 5): "ㄍㄨㄢˊ",
+        ("siau", 2): "ㄙㄧㄠˋ", ("ngiau", 1): "ㄥㄧㄠ", ("kuainn", 1): "ㄍㄨㄞ*",
+        ("auh", 4): "ㄠㄏ˙", ("hiang", 1): "ㄏㄧㄤ", ("am", 3): "ㄚㄇˇ",
+        ("ak", 8): "ㄚㄍ",
     }
     for reading, expected in examples.items():
         if encode(*reading) != expected:
@@ -226,12 +282,17 @@ def self_check():
             split = split.replace(compound, pair)
         if decode(split) != reading:
             raise ValueError(f"拆寫相容輸入解析錯誤：{split} → {reading}")
-    for malformed in ("ㄚ˙˙", "˙ㄚ", "ㄚㄏˋ", "ㄇㄚ*", "ㄅ**ㄚ", "ㄅ＊ㄚ", "ㄚ \u0307"):
+
+    malformed_cases = (
+        "ㄚ˙˙", "˙ㄚ", "ㄚㄏˋ", "ㄇㄚ*", "ㄅ**ㄚ", "ㄅ＊ㄚ", "ㄚ.", "ㄚ \u0307",
+    )
+    for malformed in malformed_cases:
         try:
             decode(malformed)
         except ValueError:
             continue
         raise ValueError(f"誤收無效拼寫：{malformed}")
+
     verify("內建例字", examples)
 
 
