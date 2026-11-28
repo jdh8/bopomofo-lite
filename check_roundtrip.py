@@ -28,7 +28,7 @@ OPEN_TONES = {1: "", 2: "ˋ", 3: "ˇ", 5: "ˊ", 7: "˙"}
 CHECKED_TONES = {4: "˙", 8: ""}
 ACCENTS = {"\u0301": 2, "\u0300": 3, "\u0302": 5, "\u030c": 6,
            "\u0304": 7, "\u030d": 8, "\u030b": 9}
-MARK_ALIASES = str.maketrans("゜ﾟ゚", "***")
+MARK_ALIASES = str.maketrans("ﾟ゚", "**")
 TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
 TEXT = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
 
@@ -177,7 +177,7 @@ def verify(label, syllables):
     checks = 0
     for code, readings in by_code.items():
         expected, = readings
-        for mark in "*゜ﾟ゚" if "*" in code else "*":
+        for mark in "*ﾟ゚" if "*" in code else "*":
             actual = decode(code.replace("*", mark))
             if actual != expected or encode(*actual) != code:
                 raise ValueError(f"{label}往返失敗：{expected} → {code} → {actual}")
@@ -191,6 +191,12 @@ def self_check():
     for mark, nfkc in {"゜": " ゚", "ﾟ": "゚", "゚": "゚", "˙": " \u0307"}.items():
         if normalize("NFC", mark) != mark or normalize("NFKC", mark) != nfkc:
             raise ValueError(f"Unicode 正規化結果與規格不符：{mark}")
+    try:
+        decode("ㄙㄚ゜")
+    except ValueError:
+        pass
+    else:
+        raise ValueError("全形半濁點 U+309C 不應被接受")
     examples = {
         ("gua", 2): "ㄍ*ㄨㄚˋ", ("bah", 4): "ㄅ*ㄚㄏ˙", ("sann", 1): "ㄙㄚ*",
         ("phinn", 7): "ㄆㄧ*˙", ("mia", 5): "ㄇㄧㄚˊ", ("lang", 5): "ㄌㄚㄥˊ",

@@ -17,7 +17,7 @@ A keyboard-friendly, minimal extension of standard Bopomofo for Taiwanese Hokkie
 - 聲母後的 `*` 表示濁化。元音序列後的 `*` 表示鼻化，能從聲母等條件推知的鼻化省略。
 - `ㄅㄉㄍㄏ` 可以作入聲尾。入聲無調號是第 8 調，尾端 `˙` 是第 4 調。
 - 相鄰音節一律用半形空格分隔，詞內也一樣。空格可以區分 `ㄚㄍ ㄚ`（`a̍k a`）和 `ㄚ ㄍㄚ`（`a ka`）。
-- 半濁點的標準 Unicode 字元待定，輕聲暫按前置方向設計。
+- 半濁點的標準輸出是半形 `ﾟ`（U+FF9F），輕聲暫按前置方向設計。
 
 [規格](SPEC.md)收錄聲韻調對照、Unicode 規則與驗證範圍。[例字](examples.md)並列臺羅、教育部方音符號及簡式方音。
 
